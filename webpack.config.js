@@ -15,7 +15,9 @@ const fileEnv = fs.existsSync(envFile)
   : {};
 const getEnv = (key) => process.env[key] || fileEnv[key] || '';
 
-export default {
+export default (_env, argv = {}) => {
+  const isProductionBuild = argv.mode === 'production';
+  return {
   entry: './index.html',
   output: {
     path: path.resolve(projectRoot, 'dist'),
@@ -37,7 +39,7 @@ export default {
         use: {
           loader: 'babel-loader',
           options: {
-            presets: [['@babel/preset-react', { runtime: 'automatic' }]],
+            presets: [['@babel/preset-react', { runtime: 'automatic', development: !isProductionBuild }]],
           },
         },
       },
@@ -63,4 +65,5 @@ export default {
     open: false,
     historyApiFallback: true,
   },
+  };
 };
