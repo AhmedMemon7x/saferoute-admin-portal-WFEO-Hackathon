@@ -316,3 +316,44 @@ h1 { font-size: 28px; }
   .main-area { margin-left: 250px; }
   .sidebar-close, .mobile-scrim, .mobile-bottom-nav { display: none !important; }
 }
+
+.button-spinner { width: 14px; height: 14px; flex: 0 0 14px; display: inline-block; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: auth-spin .75s linear infinite; }
+.field-saving { display: inline-flex; align-items: center; gap: 6px; color: #75889a; font-size: 8px; font-weight: 500; }
+.field-saving .button-spinner { width: 12px; height: 12px; flex-basis: 12px; }
+
+.worker-summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 13px; margin-bottom: 14px; }
+.worker-summary-card { display: flex; flex-direction: column; gap: 6px; padding: 15px 16px; background: #fff; border: 1px solid #e6ebef; border-radius: 9px; box-shadow: var(--shadow); }
+.worker-summary-card > span { color: #78889a; font-size: 9px; }
+.worker-summary-card strong { color: #253d53; font-family: Manrope, sans-serif; font-size: 24px; }
+.worker-summary-card small { color: #9aa5af; font-size: 8px; }
+.worker-account-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
+.worker-account-card { min-width: 0; padding: 15px; }
+.worker-account-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.worker-avatar { width: 38px; height: 38px; flex: 0 0 38px; display: grid; place-items: center; color: #377da8; background: #eaf3fa; border-radius: 10px; }
+.worker-identity { min-width: 0; flex: 1; }
+.worker-identity h2 { overflow: hidden; margin: 0 0 4px; color: #30475d; font-family: Manrope, sans-serif; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.worker-identity > span { color: #8b98a5; font-size: 9px; text-transform: capitalize; }
+.worker-availability { flex: 0 0 auto; padding: 5px 8px; border-radius: 20px; font-size: 8px; font-weight: 700; }
+.worker-busy { color: #986b1e; background: #fff5df; }
+.worker-free { color: #38764e; background: #edf7ef; }
+.worker-profile-id { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding: 8px 0; border-top: 1px solid #eff2f4; border-bottom: 1px solid #eff2f4; }
+.worker-profile-id span { color: #8b98a5; font-size: 8px; }
+.worker-profile-id code { overflow: hidden; color: #64788b; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
+.worker-task-section { padding-top: 11px; }
+.worker-task-heading { display: flex; justify-content: space-between; margin-bottom: 8px; color: #556b7e; font-size: 9px; }
+.worker-task-heading > span { color: #8997a4; }
+.worker-task-list { display: flex; flex-direction: column; }
+.worker-task { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 9px 0; text-align: left; background: transparent; border: 0; border-top: 1px solid #f0f2f4; cursor: pointer; }
+.worker-task-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.worker-task-copy strong { overflow: hidden; color: #435a6f; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.worker-task-copy > span { overflow: hidden; color: #8a98a6; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
+.worker-task-meta { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex: 0 0 auto; }
+.worker-task-meta > svg { color: #91a0ac; }
+.worker-no-task { display: flex; align-items: center; gap: 8px; padding: 10px; color: #5f8b6b; background: #f4f9f4; border: 1px solid #e7f0e7; border-radius: 7px; }
+.worker-no-task > span { display: flex; flex-direction: column; gap: 3px; }
+.worker-no-task strong { font-size: 9px; }
+.worker-no-task small { color: #82968a; font-size: 8px; }
+.worker-empty { padding: 12px; }
+@media (max-width: 940px) { .worker-account-grid { grid-template-columns: 1fr; } }
+@media (max-width: 720px) { .worker-summary-grid { grid-template-columns: 1fr 1fr; }.worker-summary-card:last-child { grid-column: 1 / -1; } }
+@media (max-width: 460px) { .worker-summary-grid { grid-template-columns: 1fr; }.worker-summary-card:last-child { grid-column: auto; }.worker-task { align-items: flex-start; flex-direction: column; }.worker-task-meta { justify-content: flex-start; } }

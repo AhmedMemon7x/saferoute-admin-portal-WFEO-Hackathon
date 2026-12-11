@@ -18,7 +18,7 @@ const navItems = [
   { key: 'reports', label: 'Reports', icon: FileText, badge: 'needsReview', group: 'Workspace' },
   { key: 'map', label: 'Map view', icon: MapIcon, group: 'Workspace' },
   { key: 'assignments', label: 'Assignments', icon: HardHat, group: 'Workspace' },
-  { key: 'teams', label: 'Teams', icon: Users, group: 'Manage' },
+  { key: 'teams', label: 'Workers', icon: Users, group: 'Manage' },
   { key: 'analytics', label: 'Analytics', icon: Gauge, group: 'Manage' },
   { key: 'settings', label: 'Categories & rules', icon: Settings2, group: 'Manage' },
   { key: 'activity', label: 'Activity log', icon: Activity, group: 'Manage' },
@@ -36,7 +36,7 @@ const pageTitles = {
   reports: ['Report queue', 'Review incoming hazards, prioritize the work, and keep each report moving.'],
   map: ['Report map', 'See active reports across the service area and open any pin for details.'],
   assignments: ['Assignments', 'Monitor crew workload and the progress of assigned work.'],
-  teams: ['Teams & departments', 'Manage the teams responding to reports across the service area.'],
+  teams: ['Worker accounts', 'View worker profiles and the active reports assigned to each account.'],
   analytics: ['Performance & analytics', 'Track response times, resolution progress, and recurring hazards.'],
   settings: ['Categories & rules', 'Set default priorities, response targets, and the team responsible for each hazard type.'],
   activity: ['Activity log', 'A record of the latest report and assignment updates.'],
@@ -89,6 +89,7 @@ function App() {
   const [filterDate, setFilterDate] = useState('All dates');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [reasonDialog, setReasonDialog] = useState(null);
+  const [reasonSaving, setReasonSaving] = useState(false);
   const [toast, setToast] = useState('');
   const [activity, setActivity] = useState(seedActivity);
   const [categorySettings, setCategorySettings] = useState(seedCategorySettings);
@@ -306,11 +307,11 @@ function App() {
           {dataLoading && <div className="data-notice" role="status">Loading SafeRoute reports from Supabase…</div>}
           {loadError && <div className="data-notice data-notice-error" role="alert"><strong>Supabase data is not available.</strong><span>{loadError}</span><small>Check that the Data API is enabled and the signed-in admin has the required RLS policies.</small></div>}
 
-          {activePage === 'overview' && <OverviewPage reports={reports} teams={teams} counts={counts} onSelect={setSelectedId} onNavigate={showPage} />}
+          {activePage === 'overview' && <OverviewPage reports={reports} counts={counts} onSelect={setSelectedId} onNavigate={showPage} />}
           {activePage === 'reports' && <ReportsPage reports={filteredReports} allReports={reports} teams={teams} counts={counts} searchText={searchText} setSearchText={setSearchText} filterStatus={filterStatus} setFilterStatus={setFilterStatus} filterPriority={filterPriority} setFilterPriority={setFilterPriority} filterCategory={filterCategory} setFilterCategory={setFilterCategory} filterArea={filterArea} setFilterArea={setFilterArea} filterTeam={filterTeam} setFilterTeam={setFilterTeam} filterDate={filterDate} setFilterDate={setFilterDate} onSelect={setSelectedId} onReset={() => { setSearchText(''); setFilterStatus('All statuses'); setFilterPriority('All priorities'); setFilterCategory('All categories'); setFilterArea('All areas'); setFilterTeam('All teams'); setFilterDate('All dates'); }} />}
           {activePage === 'map' && <MapPage reports={reports} onSelect={setSelectedId} />}
           {activePage === 'assignments' && <AssignmentsPage reports={reports} teams={teams} onSelect={setSelectedId} />}
-          {activePage === 'teams' && <TeamsPage teams={teams} reports={reports} />}
+          {activePage === 'teams' && <WorkerAccountsPage workers={workers} reports={reports} onSelect={setSelectedId} />}
           {activePage === 'analytics' && <AnalyticsPage reports={reports} dateRange={dateRange} setDateRange={setDateRange} />}
           {activePage === 'settings' && <SettingsPage settings={categorySettings} setSettings={setCategorySettings} teams={teams} onToast={setToast} />}
           {activePage === 'activity' && <ActivityPage activity={activity} onSelect={setSelectedId} />}
@@ -330,14 +331,19 @@ function App() {
       </nav>
 
       {selectedReport && <ReportDrawer report={selectedReport} teams={teams} workers={workers} reports={reports} connected={isSupabaseConfigured} onClose={() => setSelectedId(null)} onSave={saveReport} onToast={setToast} onReason={(type) => setReasonDialog({ type, reportId: selectedReport.id, text: '' })} />}
-      {reasonDialog && <ReasonDialog dialog={reasonDialog} onChange={(text) => setReasonDialog((current) => ({ ...current, text }))} onClose={() => setReasonDialog(null)} onConfirm={async () => {
-        if (!reasonDialog.text.trim()) return;
-        const report = reports.find((item) => item.id === reasonDialog.reportId);
-        const nextStatus = reasonDialog.type === 'Request information' ? 'Needs information' : reasonDialog.type;
-        const updated = await saveReport(reasonDialog.reportId, { status: nextStatus, resolutionReason: reasonDialog.text.trim() }, `${reasonDialog.type}: ${reasonDialog.text.trim()}`);
-        if (!updated) return;
-        setReasonDialog(null);
-        setToast(`${report?.id} updated to ${nextStatus}.`);
+      {reasonDialog && <ReasonDialog dialog={reasonDialog} saving={reasonSaving} onChange={(text) => setReasonDialog((current) => ({ ...current, text }))} onClose={() => setReasonDialog(null)} onConfirm={async () => {
+        if (!reasonDialog.text.trim() || reasonSaving) return;
+        setReasonSaving(true);
+        try {
+          const report = reports.find((item) => item.id === reasonDialog.reportId);
+          const nextStatus = reasonDialog.type === 'Request information' ? 'Needs information' : reasonDialog.type;
+          const updated = await saveReport(reasonDialog.reportId, { status: nextStatus, resolutionReason: reasonDialog.text.trim() }, `${reasonDialog.type}: ${reasonDialog.text.trim()}`);
+          if (!updated) return;
+          setReasonDialog(null);
+          setToast(`${report?.id} updated to ${nextStatus}.`);
+        } finally {
+          setReasonSaving(false);
+        }
       }} />}
       {toast && <div role="status" className="toast"><CheckCircle2 size={17} />{toast}</div>}
     </div>
@@ -352,9 +358,20 @@ function MetricCard({ label, value, change, detail, tone, icon: Icon, onClick })
   </button>;
 }
 
-function OverviewPage({ reports, teams, counts, onSelect, onNavigate }) {
+function OverviewPage({ reports, counts, onSelect, onNavigate }) {
   const queue = reports.filter((report) => openStatus(report.status)).sort((a, b) => priorityOptions.indexOf(a.priority) - priorityOptions.indexOf(b.priority)).slice(0, 4);
   const unresolved = reports.filter((report) => openStatus(report.status));
+  const categoryDefinitions = [
+    { category: 'Pothole', matches: /\bpotholes?\b/i },
+    { category: 'Construction', matches: /\bconstruction\b/i },
+    { category: 'Sign', matches: /\bsigns?\b/i },
+    { category: 'Utility', matches: /\butilit(?:y|ies)\b/i },
+  ];
+  const receivedCategories = categoryDefinitions
+    .map(({ category, matches }) => ({ category, count: reports.filter((report) => matches.test(report.category || '')).length }))
+    .filter(({ count }) => count > 0);
+  const categoryColors = ['#4e8ebd', '#9274b5', '#d59a26', '#459c9c', '#65a47a'];
+  const maxCategoryCount = Math.max(1, ...receivedCategories.map(({ count }) => count));
   return <>
     <div className="metric-grid">
       <MetricCard label="Open reports" value={counts.open} change="12%" detail="vs. last 7 days" tone="blue" icon={FileText} onClick={() => onNavigate('reports')} />
@@ -387,13 +404,13 @@ function OverviewPage({ reports, teams, counts, onSelect, onNavigate }) {
 
       <div className="overview-lower-grid">
       <section className="panel workload-panel">
-        <div className="panel-heading compact-heading"><div><h2>Team workload</h2><p>Active assignments by team</p></div><button className="link-button" onClick={() => onNavigate('teams')}>All teams <ArrowRight size={14} /></button></div>
-        <div className="workload-list">{teams.slice(0, 4).map((team) => {
-          const active = reports.filter((report) => openStatus(report.status) && report.team === team.name).length;
-          const ratio = Math.min(100, (active / Math.max(1, team.active)) * 100);
-          return <div className="workload-row" key={team.name}><div className={`team-dot team-${team.color}`} /><div className="workload-main"><div className="workload-copy"><strong>{team.name}</strong><span>{active} active</span></div><div className="progress-track"><i className={`progress-fill fill-${team.color}`} style={{ width: `${Math.max(12, ratio)}%` }} /></div></div><span className="available-label">{team.available} free</span></div>;
-        })}</div>
-        <div className="workload-footer"><span><span className="presence-dot" />Teams reporting normally</span><button className="inline-link" onClick={() => onNavigate('assignments')}>Manage workload</button></div>
+        <div className="panel-heading compact-heading"><div><h2>Reported categories</h2><p>Problems received, grouped by category</p></div><button className="link-button" onClick={() => onNavigate('reports')}>View reports <ArrowRight size={14} /></button></div>
+        <div className="workload-list">{receivedCategories.length ? receivedCategories.map(({ category, count }, index) => {
+          const color = categoryColors[index % categoryColors.length];
+          const ratio = Math.max(12, (count / maxCategoryCount) * 100);
+          return <div className="workload-row category-workload-row" key={category}><div className="team-dot category-workload-dot" style={{ backgroundColor: color }} /><div className="workload-main"><div className="workload-copy"><strong>{category}</strong><span>{count} {count === 1 ? 'report' : 'reports'}</span></div><div className="progress-track"><i className="progress-fill" style={{ width: `${ratio}%`, backgroundColor: color }} /></div></div></div>;
+        }) : <EmptyState title="No reports received yet" text="Categories will appear here when reports arrive." />}</div>
+        <div className="workload-footer"><span><span className="presence-dot" />Showing categories with received reports</span><button className="inline-link" onClick={() => onNavigate('reports')}>Open report queue</button></div>
       </section>
 
       <section className="panel response-panel">
@@ -458,18 +475,52 @@ function MapPage({ reports, onSelect }) {
 
 function AssignmentsPage({ reports, teams, onSelect }) {
   const active = reports.filter((report) => openStatus(report.status) && report.team);
-  const unassigned = reports.filter((report) => openStatus(report.status) && !report.team);
-  return <div className="assignments-layout"><section className="panel assignments-panel"><div className="panel-heading"><div><h2>Team assignments</h2><p>Active work grouped by responding team.</p></div><span className="small-count">{active.length} active jobs</span></div><div className="assignment-board">{teams.map((team) => {
+  return <section className="panel assignments-panel"><div className="panel-heading"><div><h2>Team assignments</h2><p>Active work grouped by responding team.</p></div><span className="small-count">{active.length} active jobs</span></div><div className="assignment-board">{teams.map((team) => {
     const jobs = active.filter((report) => report.team === team.name);
     return <div className="assignment-team" key={team.name}><div className="assignment-team-head"><div className={`team-dot team-${team.color}`} /><strong>{team.name}</strong><span>{jobs.length}</span><MoreHorizontal size={17} /></div>{jobs.length ? jobs.map((report) => <button className="job-card" key={report.id} onClick={() => onSelect(report.id)}><div className="job-card-top"><span>{report.id}</span><PriorityPill value={report.priority} dot={false} /></div><strong>{report.title}</strong><span className="job-location"><MapPin size={13} />{report.location}</span><div className="job-card-bottom"><span className="mini-avatar">{report.worker ? report.worker.split(' ').map((part) => part[0]).join('').slice(0, 2) : '—'}</span><span>{report.worker || 'Awaiting worker'}</span><span className={report.overdue ? 'due-overdue' : ''}><CalendarClock size={13} />{report.dueAt}</span></div></button>) : <div className="empty-team">No active jobs assigned</div>}</div>;
-  })}</div></section>
-  <aside className="assignment-aside"><section className="panel unassigned-panel"><div className="panel-heading compact-heading"><div><h2>Unassigned</h2><p>Reports that need routing</p></div><span className="small-count">{unassigned.length}</span></div>{unassigned.length ? unassigned.map((report) => <button key={report.id} className="unassigned-item" onClick={() => onSelect(report.id)}><PriorityPill value={report.priority} dot={false} /><strong>{report.title}</strong><span>{report.id} · {report.area}</span><em>Assign team <ArrowRight size={13} /></em></button>) : <EmptyState title="Nothing unassigned" text="Every open report has a team." />}</section>
-    <section className="sla-card"><div className="sla-icon"><Clock3 size={18} /></div><div><strong>2 jobs need attention</strong><span>Review due dates and priority before the next shift change.</span></div><ArrowUpRight size={16} /></section></aside></div>;
+  })}</div></section>;
 }
 
-function TeamsPage({ teams, reports }) {
-  return <><div className="team-summary-grid"><div className="team-summary-card"><span>Response teams</span><strong>{teams.length}</strong><small>Across the Punjab Region</small></div><div className="team-summary-card"><span>Open assignments</span><strong>{reports.filter((report) => openStatus(report.status) && report.team).length}</strong><small>Assigned to active crews</small></div><div className="team-summary-card"><span>Available workers</span><strong>{teams.reduce((sum, team) => sum + team.available, 0)}</strong><small>Ready for dispatch</small></div></div>
-    <div className="teams-grid">{teams.map((team) => { const jobs = reports.filter((report) => openStatus(report.status) && report.team === team.name); return <section className="panel team-card" key={team.name}><div className="team-card-top"><div className={`team-avatar team-${team.color}`}><Users size={19} /></div><button className="icon-button small-icon-button" aria-label={`Options for ${team.name}`}><MoreHorizontal size={17} /></button></div><h2>{team.name}</h2><p>{team.categories}</p><div className="team-lead"><div className="mini-avatar">{team.lead.split(' ').map((part) => part[0]).join('').slice(0, 2)}</div><span><small>Team lead</small><strong>{team.lead}</strong></span></div><div className="team-stats"><span><strong>{jobs.length}</strong> active jobs</span><span><strong>{team.available}</strong> workers free</span></div><div className="team-capacity"><div><span>Current capacity</span><strong>{Math.round((jobs.length / team.active) * 100)}%</strong></div><div className="progress-track"><i className={`progress-fill fill-${team.color}`} style={{ width: `${Math.max(12, (jobs.length / team.active) * 100)}%` }} /></div></div><button className="team-link">View team details <ArrowRight size={14} /></button></section>; })}</div></>;
+function WorkerAccountsPage({ workers, reports, onSelect }) {
+  const workerRows = workers.map((worker) => {
+    const activeReports = reports.filter((report) => {
+      if (!openStatus(report.status)) return false;
+      if (report.workerId) return report.workerId === worker.id;
+      return report.worker === worker.full_name;
+    });
+    return { worker, activeReports };
+  });
+  const assignedCount = workerRows.filter(({ activeReports }) => activeReports.length > 0).length;
+  const availableCount = workerRows.length - assignedCount;
+
+  return <>
+    <div className="worker-summary-grid">
+      <div className="worker-summary-card"><span>Worker accounts</span><strong>{workers.length}</strong><small>Profiles with the worker role</small></div>
+      <div className="worker-summary-card"><span>With active tasks</span><strong>{assignedCount}</strong><small>Workers with open reports assigned</small></div>
+      <div className="worker-summary-card"><span>Unassigned</span><strong>{availableCount}</strong><small>Available for a new assignment</small></div>
+    </div>
+    {!workers.length ? <section className="panel worker-empty"><EmptyState title="No worker accounts found" text="Worker profiles from Supabase will appear here when their role is set to worker." /></section> :
+      <div className="worker-account-grid">{workerRows.map(({ worker, activeReports }) => (
+        <section className="panel worker-account-card" key={worker.id}>
+          <div className="worker-account-head">
+            <div className="worker-avatar"><Users size={18} /></div>
+            <div className="worker-identity"><h2>{worker.full_name || 'Unnamed worker'}</h2><span>{worker.role || 'worker'}</span></div>
+            <span className={`worker-availability ${activeReports.length ? 'worker-busy' : 'worker-free'}`}>{activeReports.length ? `${activeReports.length} active` : 'Unassigned'}</span>
+          </div>
+          <div className="worker-profile-id"><span>Account ID</span><code title={worker.id}>{worker.id}</code></div>
+          <div className="worker-task-section">
+            <div className="worker-task-heading"><strong>Assigned tasks</strong><span>{activeReports.length}</span></div>
+            {activeReports.length ? <div className="worker-task-list">{activeReports.map((report) => (
+              <button className="worker-task" key={report.id} onClick={() => onSelect(report.id)}>
+                <span className="worker-task-copy"><strong>{report.title}</strong><span>{report.id} · {report.location}</span></span>
+                <span className="worker-task-meta"><PriorityPill value={report.priority} dot={false} /><StatusPill value={report.status} /><ChevronRight size={15} /></span>
+              </button>
+            ))}</div> : <div className="worker-no-task"><CheckCircle2 size={16} /><span><strong>No active task assigned</strong><small>This worker is available for assignment.</small></span></div>}
+          </div>
+        </section>
+      ))}</div>
+    }
+  </>;
 }
 
 function AnalyticsPage({ reports, dateRange, setDateRange }) {
@@ -506,11 +557,21 @@ function ReportDrawer({ report, teams, workers, reports, connected, onClose, onS
   const [worker, setWorker] = useState(report.worker || '');
   const [dueAt, setDueAt] = useState(report.dueAt || '');
   const [note, setNote] = useState('');
+  const [pendingAction, setPendingAction] = useState('');
   const workerOptions = workers.map((item) => typeof item === 'string' ? item : item.full_name).filter(Boolean);
+  const saveWithFeedback = async (action, patch, event) => {
+    if (pendingAction) return null;
+    setPendingAction(action);
+    try {
+      return await onSave(report.id, patch, event);
+    } finally {
+      setPendingAction('');
+    }
+  };
   const handleAssign = async () => {
     if (!team || (connected && !worker)) return;
     const nextStatus = ['Submitted', 'Under review', 'Needs information', 'Reopened'].includes(report.status) ? 'Assigned' : report.status;
-    const updated = await onSave(report.id, { team, worker, dueAt, status: nextStatus, overdue: false }, `Assigned to ${worker || team}, ${team}. Due ${dueAt || 'date not set'}.`);
+    const updated = await saveWithFeedback('assignment', { team, worker, dueAt, status: nextStatus, overdue: false }, `Assigned to ${worker || team}, ${team}. Due ${dueAt || 'date not set'}.`);
     if (!updated) return;
     onToast(`${report.id} assigned to ${team}.`);
   };
@@ -518,20 +579,20 @@ function ReportDrawer({ report, teams, workers, reports, connected, onClose, onS
     event.preventDefault();
     if (!note.trim()) return;
     const nextNotes = [...(report.internalNotes || []), { author: 'Ahmed Memon', text: note.trim(), time: 'Just now' }];
-    const updated = await onSave(report.id, { internalNotes: nextNotes });
+    const updated = await saveWithFeedback('note', { internalNotes: nextNotes });
     if (!updated) return;
     setNote('');
     onToast('Internal note added. It is not visible to the reporter.');
   };
   const changePriority = async (value) => {
-    const updated = await onSave(report.id, { priority: value }, `Priority set to ${value}.`);
+    const updated = await saveWithFeedback('priority', { priority: value }, `Priority set to ${value}.`);
     if (!updated) return;
     onToast(`Priority updated to ${value}.`);
   };
   const changeStatus = async (value) => {
     if (value === 'Needs information') { onReason('Request information'); return; }
     if (['Closed', 'Duplicate', 'Rejected'].includes(value)) { onReason(value); return; }
-    const updated = await onSave(report.id, { status: value, overdue: false }, `Status changed to ${value}.`);
+    const updated = await saveWithFeedback('status', { status: value, overdue: false }, `Status changed to ${value}.`);
     if (!updated) return;
     onToast(`${report.id} status updated to ${value}.`);
   };
@@ -545,16 +606,16 @@ function ReportDrawer({ report, teams, workers, reports, connected, onClose, onS
         <section className="drawer-section"><div className="drawer-section-heading"><h3>Report details</h3><span className="detail-privacy"><ShieldCheck size={13} /> Staff only</span></div><p className="report-description">{report.description}</p><div className="reporter-contact"><span>Follow-up contact</span><strong>{report.reporterContact}</strong></div></section>
         {report.worker && ['Resolved', 'Closed'].includes(report.status) && <section className="drawer-section evidence-section"><div className="drawer-section-heading"><div><h3>Worker completion evidence</h3><p>Submitted for admin review.</p></div>{report.evidencePhotos?.length > 0 && <span className="internal-tag">{report.evidencePhotos.length} PHOTO{report.evidencePhotos.length === 1 ? '' : 'S'}</span>}</div>{report.evidencePhotos?.length ? <div className="evidence-photo-grid">{report.evidencePhotos.map((photo) => photo.url ? <a href={photo.url} target="_blank" rel="noreferrer" key={photo.id}><img src={photo.url} alt={photo.original_filename || 'Worker completion proof'} /><span>{photo.original_filename || 'Completion photo'} · {photo.uploaderName}</span></a> : <div className="evidence-photo-unavailable" key={photo.id}>Photo access is not available for this account.</div>)}</div> : <p className="report-description">No worker proof photo is linked to this report yet.</p>}<p className="report-description">{report.completionNote || 'The worker marked this issue as fixed.'}</p></section>}
         <section className="drawer-section assignment-section"><div className="drawer-section-heading"><div><h3>Priority & assignment</h3><p>Route the work to the team responsible.</p></div><Settings2 size={17} className="muted-icon" /></div>
-          <label className="field-label">Priority <select value={report.priority} onChange={(event) => changePriority(event.target.value)}>{priorityOptions.map((priority) => <option key={priority}>{priority}</option>)}</select></label>
+          <label className="field-label">Priority {pendingAction === 'priority' && <span className="field-saving"><ButtonSpinner /> Saving priority…</span>}<select disabled={Boolean(pendingAction)} value={report.priority} onChange={(event) => changePriority(event.target.value)}>{priorityOptions.map((priority) => <option key={priority}>{priority}</option>)}</select></label>
           <label className="field-label">Department / team <select value={team} onChange={(event) => { setTeam(event.target.value); if (!event.target.value) setWorker(''); }}><option value="">Choose a team</option>{teams.map((item) => <option key={item.name}>{item.name}</option>)}</select></label>
           <label className="field-label">Assign worker <select value={worker} onChange={(event) => setWorker(event.target.value)}><option value="">{workerOptions.length ? 'Select a worker' : 'No worker profiles found'}</option>{workerOptions.map((name) => <option key={name}>{name}</option>)}</select></label>
           {connected && <small className="field-hint">Add workers in Supabase profiles with role “worker”. Team names are currently local labels; assignments save to the selected worker.</small>}
           <label className="field-label">Target response by <input type="text" value={dueAt} onChange={(event) => setDueAt(event.target.value)} placeholder="e.g. Dec 10, 2026" /></label>
-          <button className="button button-primary assign-button" onClick={handleAssign} disabled={!team || (connected && (!worker || !workerOptions.length))}><Users size={16} /> Save assignment</button>
+          <button className="button button-primary assign-button" onClick={handleAssign} aria-busy={pendingAction === 'assignment'} disabled={Boolean(pendingAction) || !team || (connected && (!worker || !workerOptions.length))}>{pendingAction === 'assignment' ? <><ButtonSpinner /> Saving assignment…</> : <><Users size={16} /> Save assignment</>}</button>
         </section>
-        <section className="drawer-section status-section"><div className="drawer-section-heading"><div><h3>Update status</h3><p>Changes appear in the reporter’s timeline.</p></div></div><label className="field-label">Report status <select value={report.status} onChange={(event) => changeStatus(event.target.value)}>{statusOptions.map((status) => <option key={status}>{status}</option>)}</select></label></section>
+        <section className="drawer-section status-section"><div className="drawer-section-heading"><div><h3>Update status</h3><p>Changes appear in the reporter’s timeline.</p></div></div><label className="field-label">Report status {pendingAction === 'status' && <span className="field-saving"><ButtonSpinner /> Saving status…</span>}<select disabled={Boolean(pendingAction)} value={report.status} onChange={(event) => changeStatus(event.target.value)}>{statusOptions.map((status) => <option key={status}>{status}</option>)}</select></label></section>
         <section className="drawer-section internal-notes-section"><div className="drawer-section-heading"><div><h3>Internal notes</h3><p>Only administrators and assigned workers can see these notes.</p></div><span className="internal-tag"><ShieldCheck size={12} /> PRIVATE</span></div>
-          <form className="note-composer" onSubmit={saveNote}><textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder="Add a note for your team..." aria-label="Add an internal note" /><div><span>Visible to staff only</span><button className="button button-secondary button-small" type="submit" disabled={!note.trim()}><MessageSquareText size={14} /> Add note</button></div></form>
+          <form className="note-composer" onSubmit={saveNote}><textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder="Add a note for your team..." aria-label="Add an internal note" /><div><span>Visible to staff only</span><button className="button button-secondary button-small" type="submit" aria-busy={pendingAction === 'note'} disabled={Boolean(pendingAction) || !note.trim()}>{pendingAction === 'note' ? <><ButtonSpinner /> Adding note…</> : <><MessageSquareText size={14} /> Add note</>}</button></div></form>
           {(report.internalNotes || []).length > 0 && <div className="notes-list">{[...report.internalNotes].reverse().map((item, index) => <div className="note-item" key={`${item.time}-${index}`}><div className="mini-avatar">{item.author.split(' ').map((part) => part[0]).join('').slice(0, 2)}</div><div><div className="note-meta"><strong>{item.author}</strong><span>{item.time}</span></div><p>{item.text}</p></div></div>)}</div>}
         </section>
         <section className="drawer-section timeline-section"><div className="drawer-section-heading"><div><h3>Status history</h3><p>Recorded changes to this report.</p></div></div><div className="timeline-list">{[...report.timeline].reverse().map((item, index) => <div className={`timeline-item ${index === 0 ? 'timeline-current' : ''}`} key={`${item.time}-${index}`}><div className="timeline-rail"><span>{index === 0 ? <Check size={11} /> : null}</span>{index < report.timeline.length - 1 && <i />}</div><div className="timeline-copy"><div><strong>{item.status}</strong><time>{item.time}</time></div><p>{item.detail}</p><small>by {item.actor}</small></div></div>)}</div></section>
@@ -594,10 +655,12 @@ function PhotoIllustration({ report, compact = false }) {
   </div>;
 }
 
-function ReasonDialog({ dialog, onChange, onClose, onConfirm }) {
+function ReasonDialog({ dialog, saving, onChange, onClose, onConfirm }) {
   const prompt = dialog.type === 'Request information' ? 'What additional details should the reporter provide?' : dialog.type === 'Duplicate' ? 'Which existing report is this a duplicate of? Include the report ID and reason.' : dialog.type === 'Rejected' ? 'Why is this report being rejected? The reason will be recorded.' : 'Add a short reason for closing this report.';
-  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section className="reason-modal" role="dialog" aria-modal="true" aria-labelledby="reason-title"><div className="modal-head"><span className="modal-icon"><MessageSquareText size={18} /></span><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={18} /></button></div><h2 id="reason-title">{dialog.type}</h2><p>{dialog.type === 'Request information' ? 'The reporter will see your message and can reply to this report.' : 'This reason will be included in the report’s status history.'}</p><label className="field-label reason-label">{prompt}<textarea value={dialog.text} onChange={(event) => onChange(event.target.value)} rows="4" placeholder="Write a clear, specific reason..." autoFocus /></label><div className="modal-actions"><button className="button button-secondary" onClick={onClose}>Cancel</button><button className="button button-primary" onClick={onConfirm} disabled={!dialog.text.trim()}>Confirm update <ArrowRight size={15} /></button></div></section></div>;
+  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) onClose(); }}><section className="reason-modal" role="dialog" aria-modal="true" aria-labelledby="reason-title"><div className="modal-head"><span className="modal-icon"><MessageSquareText size={18} /></span><button className="icon-button" aria-label="Close dialog" onClick={onClose} disabled={saving}><X size={18} /></button></div><h2 id="reason-title">{dialog.type}</h2><p>{dialog.type === 'Request information' ? 'The reporter will see your message and can reply to this report.' : 'This reason will be included in the report’s status history.'}</p><label className="field-label reason-label">{prompt}<textarea value={dialog.text} onChange={(event) => onChange(event.target.value)} rows="4" placeholder="Write a clear, specific reason..." autoFocus disabled={saving} /></label><div className="modal-actions"><button className="button button-secondary" onClick={onClose} disabled={saving}>Cancel</button><button className="button button-primary" onClick={onConfirm} aria-busy={saving} disabled={saving || !dialog.text.trim()}>{saving ? <><ButtonSpinner /> Updating…</> : <>Confirm update <ArrowRight size={15} /></>}</button></div></section></div>;
 }
+
+function ButtonSpinner() { return <span className="button-spinner" aria-hidden="true" />; }
 
 function ResponseChart() {
   return <svg className="response-chart" viewBox="0 0 520 95" preserveAspectRatio="none" aria-label="First review time trend over seven days" role="img"><defs><linearGradient id="responseFill" x1="0" y1="0" x2="0" y2="1"><stop stopColor="#145da0" stopOpacity=".18" /><stop offset="1" stopColor="#145da0" stopOpacity="0" /></linearGradient></defs><path d="M0 48 C30 43 45 22 78 27 S124 62 153 56 S204 32 230 41 S276 55 304 40 S349 36 378 49 S427 59 454 34 S490 23 520 18 L520 95 L0 95Z" fill="url(#responseFill)" /><path d="M0 48 C30 43 45 22 78 27 S124 62 153 56 S204 32 230 41 S276 55 304 40 S349 36 378 49 S427 59 454 34 S490 23 520 18" fill="none" stroke="#145da0" strokeWidth="3" strokeLinecap="round" /><circle cx="520" cy="18" r="4" fill="#fff" stroke="#145da0" strokeWidth="3" /></svg>;
